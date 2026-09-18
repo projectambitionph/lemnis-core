@@ -1,0 +1,21 @@
+*.iml
+.gradle/
+/local.properties
+/.idea/
+.DS_Store
+build/
+/captures
+.externalNativeBuild
+.cxx
+local.properties
+
+# Android Studio / IntelliJ
+.idea/**/workspace.xml
+.idea/**/tasks.xml
+.idea/caches
+.idea/libraries
+
+# Keystores — never commit signing material
+*.jks
+*.keystore
+keystore.properties
