@@ -11,6 +11,12 @@ data class JevRequest(val text: String, val imageBytes: ByteArray? = null)
 /** One unit of a capability's output. Extend this (image, tool-call metadata, ...) as new capability kinds arrive. */
 sealed interface JevChunk {
     data class Text(val delta: String) : JevChunk
+
+    /**
+     * Reasoning a model wrote before (or between) its answer, when think mode is on. Never part of
+     * the answer: consumers that don't show reasoning simply ignore it.
+     */
+    data class Thought(val delta: String) : JevChunk
 }
 
 /**
