@@ -6,16 +6,17 @@ import java.io.IOException
 import java.net.InetAddress
 import java.net.Socket
 import java.net.URI
-import java.security.KeyStore
+import java.security.Principal
 import java.security.PrivateKey
 import java.security.cert.X509Certificate
 import javax.net.ssl.HostnameVerifier
 import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.KeyManager
-import javax.net.ssl.KeyManagerFactory
 import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLEngine
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
+import javax.net.ssl.X509ExtendedKeyManager
 
 /*
  * TLS between paired devices (§4.2): TLS 1.3 where the platform has it, 1.2 at least, forward-
@@ -51,14 +52,26 @@ class RestrictedSocketFactory(private val base: SSLSocketFactory) : SSLSocketFac
         restrict(base.createSocket(address, port, localAddress, localPort) as SSLSocket)
 }
 
-/** Key managers presenting [key] + [certificate] as this device's identity. */
-fun identityKeyManagers(key: PrivateKey, certificate: X509Certificate): Array<KeyManager> {
-    val store = KeyStore.getInstance("PKCS12").apply {
-        load(null, null)
-        setKeyEntry("device", key, CharArray(0), arrayOf(certificate))
-    }
-    return KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm()).apply { init(store, CharArray(0)) }.keyManagers
+/**
+ * Presents exactly one identity, [key] + [certificate], whatever the peer asks for. Works with
+ * keys that can't leave their store (Windows certificate store, Android Keystore), and never
+ * offers some other certificate that happens to sit in the same store.
+ */
+class SingleIdentityKeyManager(private val key: PrivateKey, private val certificate: X509Certificate) : X509ExtendedKeyManager() {
+    private val alias = "lemnis-device"
+    override fun getClientAliases(keyType: String?, issuers: Array<out Principal>?) = arrayOf(alias)
+    override fun chooseClientAlias(keyType: Array<out String>?, issuers: Array<out Principal>?, socket: Socket?) = alias
+    override fun chooseEngineClientAlias(keyType: Array<out String>?, issuers: Array<out Principal>?, engine: SSLEngine?) = alias
+    override fun getServerAliases(keyType: String?, issuers: Array<out Principal>?) = arrayOf(alias)
+    override fun chooseServerAlias(keyType: String?, issuers: Array<out Principal>?, socket: Socket?) = alias
+    override fun chooseEngineServerAlias(keyType: String?, issuers: Array<out Principal>?, engine: SSLEngine?) = alias
+    override fun getCertificateChain(alias: String?): Array<X509Certificate> = arrayOf(certificate)
+    override fun getPrivateKey(alias: String?): PrivateKey = key
 }
+
+/** Key managers presenting [key] + [certificate] as this device's identity. */
+fun identityKeyManagers(key: PrivateKey, certificate: X509Certificate): Array<KeyManager> =
+    arrayOf(SingleIdentityKeyManager(key, certificate))
 
 /** An SSL context that presents [keyManagers] and trusts only what [trust] pins. */
 fun pairedSslContext(keyManagers: Array<KeyManager>, trust: PinnedTrustManager): SSLContext =
