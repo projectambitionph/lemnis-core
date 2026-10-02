@@ -41,9 +41,9 @@ class ThinkTagSplitterTest {
     }
 
     @Test
-    fun reasoningThatNeverClosesIsShownAsTheAnswer() {
+    fun reasoningThatNeverClosesSaysNoAnswerWasReached() {
         val (thought, text) = run(ThinkTagSplitter(startInThought = true), "only reasoning, cut off")
         assertEquals("only reasoning, cut off", thought)
-        assertEquals("only reasoning, cut off", text)
+        assertEquals(UNFINISHED_REASONING, text)
     }
 }

@@ -3,6 +3,11 @@ package com.projectambitionph.lemnis.jev
 private const val OPEN = "<think>"
 private const val CLOSE = "</think>"
 
+/** Shown when a reply was all reasoning and never reached an answer. */
+const val UNFINISHED_REASONING =
+    "[The model ran out of room while reasoning and didn't reach an answer. Its reasoning is above; " +
+        "try a shorter or more specific question.]"
+
 /**
  * Some models write their reasoning inline as `<think>…</think>` text instead of on a separate
  * channel. DeepSeek R1 Distill does it without even the opening tag (its prompt template opens it),
@@ -68,8 +73,9 @@ class ThinkTagSplitter(startInThought: Boolean = false) {
 
     /**
      * End of the reply. Whatever is held back is flushed. If the reply was treated as reasoning but
-     * never closed it, nothing visible was answered, so the reasoning is shown as the answer rather
-     * than leaving an empty reply.
+     * never closed it (on a phone, DeepSeek R1 reasoned about "2 plus 2" until the length cap),
+     * nothing was answered: a short note says so and points to the reasoning, rather than repeating
+     * it as the answer or leaving the reply empty.
      */
     fun finish(): List<JevChunk> {
         val out = mutableListOf<JevChunk>()
@@ -78,7 +84,7 @@ class ThinkTagSplitter(startInThought: Boolean = false) {
             else -> text(pending.toString(), out)
         }
         pending.setLength(0)
-        if (!closed && !textEmitted && thoughtSoFar.isNotBlank()) text(thoughtSoFar.toString().trim(), out)
+        if (!closed && !textEmitted && thoughtSoFar.isNotBlank()) text(UNFINISHED_REASONING, out)
         return out
     }
 
