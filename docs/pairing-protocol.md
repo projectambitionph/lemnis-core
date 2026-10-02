@@ -98,7 +98,7 @@ PC (hosting on)                                Phone
    cert ONLY here, and only with a live code
                                                6. sends {code, name: "My phone"} over TLS
 7. both screens show a 6-digit check code
-   = first 20 bits of SHA-256(fp_pc ‖ fp_phone)
+   = first 4 bytes of SHA-256(fp_pc ‖ fp_phone), mod 1,000,000
 8. user compares, taps "approve" on the PC
 9. PC stores fp_phone; phone stores fp_pc      ← done; the code is spent
 ```

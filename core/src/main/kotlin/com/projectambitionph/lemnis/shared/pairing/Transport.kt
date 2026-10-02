@@ -1,0 +1,139 @@
+package com.projectambitionph.lemnis.shared.pairing
+
+import com.projectambitionph.lemnis.cloud.CloudResponse
+import com.projectambitionph.lemnis.cloud.CloudTransport
+import java.io.IOException
+import java.net.InetAddress
+import java.net.Socket
+import java.net.URI
+import java.security.KeyStore
+import java.security.PrivateKey
+import java.security.cert.X509Certificate
+import javax.net.ssl.HostnameVerifier
+import javax.net.ssl.HttpsURLConnection
+import javax.net.ssl.KeyManager
+import javax.net.ssl.KeyManagerFactory
+import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLSocket
+import javax.net.ssl.SSLSocketFactory
+
+/*
+ * TLS between paired devices (§4.2): TLS 1.3 where the platform has it, 1.2 at least, forward-
+ * secret AEAD ciphers only, and both sides authenticated by pinned keys instead of certificate
+ * authorities and host names.
+ */
+
+private val ALLOWED_PROTOCOLS = listOf("TLSv1.3", "TLSv1.2")
+
+/** TLS 1.3 suites, and TLS 1.2 ECDHE suites with AES-GCM or ChaCha20-Poly1305. Nothing else. */
+fun isAllowedCipherSuite(suite: String): Boolean =
+    suite.startsWith("TLS_AES_") || suite.startsWith("TLS_CHACHA20_") ||
+        (suite.startsWith("TLS_ECDHE_") && (suite.contains("_GCM_") || suite.contains("CHACHA20_POLY1305")))
+
+/** Applies [ALLOWED_PROTOCOLS] and [isAllowedCipherSuite] to a socket. Throws if nothing acceptable remains. */
+fun restrict(socket: SSLSocket): SSLSocket = socket.apply {
+    enabledProtocols = supportedProtocols.filter { it in ALLOWED_PROTOCOLS }.toTypedArray()
+        .also { if (it.isEmpty()) throw IOException("This device has no TLS 1.2 or 1.3.") }
+    enabledCipherSuites = supportedCipherSuites.filter(::isAllowedCipherSuite).toTypedArray()
+        .also { if (it.isEmpty()) throw IOException("No acceptable TLS cipher suite.") }
+}
+
+/** An [SSLSocketFactory] whose every socket is [restrict]ed. */
+class RestrictedSocketFactory(private val base: SSLSocketFactory) : SSLSocketFactory() {
+    override fun getDefaultCipherSuites(): Array<String> = base.defaultCipherSuites.filter(::isAllowedCipherSuite).toTypedArray()
+    override fun getSupportedCipherSuites(): Array<String> = base.supportedCipherSuites.filter(::isAllowedCipherSuite).toTypedArray()
+    override fun createSocket(s: Socket?, host: String?, port: Int, autoClose: Boolean): Socket = restrict(base.createSocket(s, host, port, autoClose) as SSLSocket)
+    override fun createSocket(host: String?, port: Int): Socket = restrict(base.createSocket(host, port) as SSLSocket)
+    override fun createSocket(host: String?, port: Int, localHost: InetAddress?, localPort: Int): Socket =
+        restrict(base.createSocket(host, port, localHost, localPort) as SSLSocket)
+    override fun createSocket(host: InetAddress?, port: Int): Socket = restrict(base.createSocket(host, port) as SSLSocket)
+    override fun createSocket(address: InetAddress?, port: Int, localAddress: InetAddress?, localPort: Int): Socket =
+        restrict(base.createSocket(address, port, localAddress, localPort) as SSLSocket)
+}
+
+/** Key managers presenting [key] + [certificate] as this device's identity. */
+fun identityKeyManagers(key: PrivateKey, certificate: X509Certificate): Array<KeyManager> {
+    val store = KeyStore.getInstance("PKCS12").apply {
+        load(null, null)
+        setKeyEntry("device", key, CharArray(0), arrayOf(certificate))
+    }
+    return KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm()).apply { init(store, CharArray(0)) }.keyManagers
+}
+
+/** An SSL context that presents [keyManagers] and trusts only what [trust] pins. */
+fun pairedSslContext(keyManagers: Array<KeyManager>, trust: PinnedTrustManager): SSLContext =
+    SSLContext.getInstance("TLS").apply { init(keyManagers, arrayOf(trust), null) }
+
+/** The key is the identity, not the address: addresses on a LAN change, so host names aren't checked. */
+private val PIN_IS_IDENTITY = HostnameVerifier { _, _ -> true }
+
+private fun open(url: String, ssl: SSLContext, connectTimeoutMs: Int, readTimeoutMs: Int): HttpsURLConnection {
+    val connection = URI(url).toURL().openConnection() as HttpsURLConnection
+    connection.sslSocketFactory = RestrictedSocketFactory(ssl.socketFactory)
+    connection.hostnameVerifier = PIN_IS_IDENTITY
+    connection.connectTimeout = connectTimeoutMs
+    connection.readTimeout = readTimeoutMs
+    connection.useCaches = false
+    return connection
+}
+
+/** `https://host:port` for a paired device's address (IPv6 literals in brackets). */
+fun gatewayOrigin(address: String, port: Int): String = if (address.contains(':')) "https://[$address]:$port" else "https://$address:$port"
+
+/**
+ * The phone's connection to its paired PC, as the [CloudTransport] the OpenAI-style client
+ * already uses. No API key is sent: the TLS client certificate is the credential.
+ */
+class PairedTransport(private val ssl: () -> SSLContext) : CloudTransport {
+    override fun open(url: String, apiKey: String, body: String): CloudResponse {
+        val connection = open(url, ssl(), connectTimeoutMs = 5_000, readTimeoutMs = 120_000)
+        connection.requestMethod = "POST"
+        connection.doOutput = true
+        connection.setRequestProperty("Content-Type", "application/json")
+        connection.setRequestProperty("Accept", "text/event-stream")
+        try {
+            connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            val status = connection.responseCode
+            val close = { runCatching { connection.disconnect() }; Unit }
+            return if (status in 200..299) {
+                val reader = connection.inputStream.bufferedReader(Charsets.UTF_8)
+                CloudResponse(status, generateSequence { reader.readLine() }, "", close)
+            } else {
+                val error = connection.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                CloudResponse(status, emptySequence(), error, close)
+            }
+        } catch (e: Exception) {
+            connection.disconnect()
+            throw e
+        }
+    }
+}
+
+/** Asks a paired PC what it's running (§9: short timeout; an unreachable PC is just null). */
+fun fetchStatus(origin: String, ssl: SSLContext, timeoutMs: Int = 1_500): GatewayStatus? = runCatching {
+    val connection = open(origin + PATH_STATUS, ssl, timeoutMs, timeoutMs)
+    try {
+        if (connection.responseCode != 200) null else GatewayStatus.parse(connection.inputStream.bufferedReader().readText())
+    } finally {
+        connection.disconnect()
+    }
+}.getOrNull()
+
+/**
+ * Sends a pairing request and waits for the user to approve or decline on the PC (up to
+ * [waitMs]). [ssl] must pin the fingerprint from the QR code. Null when the PC can't be reached
+ * or answers with something unexpected.
+ */
+fun requestPairing(origin: String, ssl: SSLContext, request: PairRequest, waitMs: Int = 120_000): PairResponse? = runCatching {
+    val connection = open(origin + PATH_PAIR, ssl, connectTimeoutMs = 5_000, readTimeoutMs = waitMs)
+    try {
+        connection.requestMethod = "POST"
+        connection.doOutput = true
+        connection.setRequestProperty("Content-Type", "application/json")
+        connection.outputStream.use { it.write(request.toJson().toByteArray(Charsets.UTF_8)) }
+        val stream = if (connection.responseCode in 200..299) connection.inputStream else connection.errorStream
+        stream?.bufferedReader()?.use { it.readText() }?.let(PairResponse::parse)
+    } finally {
+        connection.disconnect()
+    }
+}.getOrNull()
