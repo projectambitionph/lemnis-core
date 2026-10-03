@@ -94,15 +94,20 @@ fun isIpLiteral(s: String): Boolean {
     return false
 }
 
-/** The phone's pairing request, sent over TLS pinned to the QR's fingerprint. */
-data class PairRequest(val code: String, val name: String) {
-    fun toJson(): String = buildJsonObject { put("code", code); put("name", name) }.toString()
+/** A paired device is a phone unless it says it is one of the user's PCs. */
+const val KIND_PHONE = "phone"
+const val KIND_PC = "pc"
+
+/** A pairing request (phone, or a PC pairing with a helper), sent over TLS pinned to the QR's fingerprint. */
+data class PairRequest(val code: String, val name: String, val kind: String = KIND_PHONE) {
+    fun toJson(): String = buildJsonObject { put("code", code); put("name", name); put("kind", kind) }.toString()
 
     companion object {
         fun parse(body: String): PairRequest? {
             val o = runCatching { json.parseToJsonElement(body) as? JsonObject }.getOrNull() ?: return null
             val code = o.str("code")?.lowercase()?.takeIf { HEX_32.matches(it) } ?: return null
-            return PairRequest(code, cleanDeviceName(o.str("name")))
+            // Anything but a known kind is a phone: the kind that grants less.
+            return PairRequest(code, cleanDeviceName(o.str("name")), if (o.str("kind") == KIND_PC) KIND_PC else KIND_PHONE)
         }
     }
 }
