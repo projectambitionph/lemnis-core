@@ -150,3 +150,22 @@ fun requestPairing(origin: String, ssl: SSLContext, request: PairRequest, waitMs
         connection.disconnect()
     }
 }.getOrNull()
+
+/**
+ * POSTs JSON to a paired device and returns (status, body), or null when it can't be reached.
+ * The same pinned TLS as everything else between paired devices.
+ */
+fun postPaired(url: String, ssl: SSLContext, body: String, timeoutMs: Int = 30_000): Pair<Int, String>? = runCatching {
+    val connection = open(url, ssl, connectTimeoutMs = 5_000, readTimeoutMs = timeoutMs)
+    try {
+        connection.requestMethod = "POST"
+        connection.doOutput = true
+        connection.setRequestProperty("Content-Type", "application/json")
+        connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+        val status = connection.responseCode
+        val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+        status to (stream?.bufferedReader()?.use { it.readText() }.orEmpty())
+    } finally {
+        connection.disconnect()
+    }
+}.getOrNull()
