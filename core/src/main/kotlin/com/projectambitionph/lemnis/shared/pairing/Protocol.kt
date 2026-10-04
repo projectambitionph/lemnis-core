@@ -1,5 +1,6 @@
 package com.projectambitionph.lemnis.shared.pairing
 
+import com.projectambitionph.lemnis.shared.remote.AwayEndpoints
 import java.net.InetAddress
 import java.net.URLDecoder
 import java.net.URLEncoder
@@ -123,14 +124,25 @@ data class PairResponse(val approved: Boolean, val name: String) {
     }
 }
 
-/** What a paired device may learn about the desktop (§6): no more than this. */
-data class GatewayStatus(val version: Int, val name: String, val model: String?, val modelBytes: Long?, val busy: Boolean) {
+/**
+ * What a paired device may learn about the desktop (§6): no more than this. [away] is where to
+ * reach it away from home, sent only to a phone whose away switch is on.
+ */
+data class GatewayStatus(
+    val version: Int,
+    val name: String,
+    val model: String?,
+    val modelBytes: Long?,
+    val busy: Boolean,
+    val away: AwayEndpoints? = null,
+) {
     fun toJson(): String = buildJsonObject {
         put("v", version)
         put("name", name)
         model?.let { put("model", it) }
         modelBytes?.let { put("modelBytes", it) }
         put("busy", busy)
+        away?.let { put("away", it.toJson()) }
     }.toString()
 
     companion object {
@@ -142,6 +154,7 @@ data class GatewayStatus(val version: Int, val name: String, val model: String?,
                 model = o.str("model"),
                 modelBytes = (o["modelBytes"] as? JsonPrimitive)?.longOrNull,
                 busy = (o["busy"] as? JsonPrimitive)?.booleanOrNull ?: false,
+                away = (o["away"] as? JsonObject)?.let(AwayEndpoints::from),
             )
         }
     }
