@@ -122,9 +122,13 @@ class PairedTransport(private val ssl: () -> SSLContext) : CloudTransport {
     }
 }
 
-/** Asks a paired PC what it's running (§9: short timeout; an unreachable PC is just null). */
-fun fetchStatus(origin: String, ssl: SSLContext, timeoutMs: Int = 1_500): GatewayStatus? = runCatching {
+/**
+ * Asks a paired PC what it's running (§9: short timeout; an unreachable PC is just null).
+ * [headers] carry what the phone reports about itself, e.g. its screen lock.
+ */
+fun fetchStatus(origin: String, ssl: SSLContext, timeoutMs: Int = 1_500, headers: Map<String, String> = emptyMap()): GatewayStatus? = runCatching {
     val connection = open(origin + PATH_STATUS, ssl, timeoutMs, timeoutMs)
+    headers.forEach { (k, v) -> connection.setRequestProperty(k, v) }
     try {
         if (connection.responseCode != 200) null else GatewayStatus.parse(connection.inputStream.bufferedReader().readText())
     } finally {

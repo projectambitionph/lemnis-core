@@ -241,6 +241,8 @@ class RelayHost(
     private val openLocal: () -> Socket,
     private val onState: (RelayHostState) -> Unit = {},
     private val onSession: () -> Unit = {},
+    /** Runs when a spliced session ends, with the local socket [openLocal] gave. */
+    private val onLocalClosed: (Socket) -> Unit = {},
 ) {
     private val ssl = relayClientContext(link)
     @Volatile private var running = true
@@ -324,7 +326,7 @@ class RelayHost(
                 data.soTimeout = 0
                 val local = openLocal()
                 onSession()
-                pipe(local, data, "relay-host")
+                pipe(local, data, "relay-host") { onLocalClosed(local) }
             } catch (e: Exception) {
                 runCatching { data.close() }
                 throw e
