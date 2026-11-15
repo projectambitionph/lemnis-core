@@ -1,6 +1,6 @@
 # Pairing protocol: phone ↔ desktop
 
-**Status: draft, no code yet.** Written 2026-10-02.
+**Status: built.** Written 2026-10-02 as a draft. §6a (resumable replies) added 2026-11-15.
 
 Scope: a phone and a PC on the same network.
 
@@ -11,7 +11,9 @@ stays AGPL-3.0). See the README.
 
 ## 1. What it does
 
-On the same Wi-Fi, the phone uses the PC's bigger model automatically. When the PC isn't
+The phone sends chats to the PC's model only when the user picks the PC as the chat's model
+(models sheet → Computer); being paired alone never sends a chat there (changed 2026-11-13: the
+old automatic "bigger model" routing sent chats away from a loaded phone model). When the PC isn't
 reachable, the phone answers on-device within a few seconds and says so. To Lemnis the PC's model
 is one more `Capability` behind `JevInterface`, and the fallback is a routing decision.
 
@@ -126,6 +128,31 @@ Everything else is `404`. No files, commands, model management, memory, knowledg
 gateway never writes prompt or reply text to disk or logs (it logs only request time, device
 fingerprint prefix, status and token counts).
 
+### 6a. Resumable replies (added 2026-11-15)
+
+A dropped connection no longer loses the reply. Same endpoint, same allow-list, nothing new exposed.
+
+- The phone names each chat `POST /lemnis/v1/chat/completions?request=<32 hex, random>`.
+- The PC's model writes the reply on its own thread into memory (never disk), one reply per
+  device, shared by the home and away doors. The phone's connection only reads from it, so the
+  model keeps going if the phone drops.
+- After a drop the phone asks again with the same id and `&from=<n>`, the SSE lines it already
+  has, and gets the rest of the same reply. A request id the PC already has is never sent to the
+  model again. `from > 0` for a reply the PC doesn't have is `404`: the phone keeps what arrived
+  and shows "your pc went offline", as before (§9: no silent re-ask).
+- The phone counts a line only once the next one arrives, so a line cut off by the drop is asked
+  for again.
+- While the model is quiet (e.g. reading a long prompt) the gateway sends `: keepalive` every
+  10 s. These SSE comments aren't counted, and the phone's read timeout is 45 s, so a dead
+  connection is noticed in under a minute.
+- The phone retries after 0.5, 1.5, 3, 6 and 10 s (about 20 s), each time finding the PC again
+  (another path counts, e.g. away via relay after leaving the Wi-Fi). A reply nobody reads for
+  60 s is stopped; a finished one is kept 2 minutes.
+- A new request from the same device stops that device's unfinished reply (the user pressed stop,
+  or moved on), so it isn't turned away as busy. Other devices still get `429`.
+- `status` says `"resume": true`. A phone never resumes against a PC without it, and a phone
+  that sends no request id gets the old behaviour (losing it stops the model at once).
+
 Unpairing (either side) deletes the pin. The PC closes that device's open connections at once,
 and its next handshake fails.
 
@@ -157,12 +184,14 @@ listens and nothing is advertised.
 
 `PreferenceRouter` gains the remote model alongside local and cloud:
 
-- **Auto:** prefer the paired PC when it is reachable, idle and its model is larger than the
-  on-device one. Otherwise local (otherwise the user's cloud key, if set, as today).
+- **Picked only (since 2026-11-13):** the PC answers only when the user picked it as the chat's
+  model (models sheet → Computer). The earlier automatic rule (prefer a reachable, idle PC with a
+  bigger model) is gone; being paired never sends a chat there.
 - **Reachability** is a `status` call with a 1.5 s timeout, cached for 10 s and refreshed in the
   background, so choosing a route never waits on the network.
-- **Fallback mid-reply:** if the connection drops while answering, the reply so far is kept, marked
-  "your pc went offline", and the user can retry on-device with one tap. A silent automatic
+- **Fallback mid-reply:** if the connection drops while answering, the phone first resumes the same
+  reply (§6a). Only if that fails is the reply so far kept, marked "your pc went offline", and the
+  user can retry on-device with one tap. A silent automatic
   re-ask isn't used, because the on-device model would start the answer again from scratch.
 - The chat header shows which engine answered ("on your pc · qwen3-8b" / "on this phone").
 - Pure routing logic stays in `:core` and is unit-tested with fake capabilities, like today's

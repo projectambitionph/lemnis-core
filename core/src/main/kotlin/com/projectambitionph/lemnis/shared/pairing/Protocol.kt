@@ -32,6 +32,34 @@ const val PATH_PAIR = "/lemnis/v1/pair"
 const val GATEWAY_BASE_PATH = "/lemnis/v1"
 const val PATH_CHAT = "$GATEWAY_BASE_PATH/chat/completions"
 
+/**
+ * Resumable replies (§6a): the phone names each chat request `?request=<32 hex>`; after a dropped
+ * connection it asks again with the same id and `&from=<lines it already has>`, and the PC streams
+ * the rest of the same reply instead of running the model again.
+ */
+const val QUERY_REQUEST = "request"
+const val QUERY_FROM = "from"
+
+/** A fresh request id: 128 random bits as 32 hex characters. */
+fun newRequestId(): String {
+    val bytes = ByteArray(16).also { java.security.SecureRandom().nextBytes(it) }
+    return bytes.joinToString("") { "%02x".format(it) }
+}
+
+/** Whether [id] is a well-formed request id. */
+fun isRequestId(id: String?): Boolean = id != null && HEX_32.matches(id)
+
+/** The chat URL for request [id], resuming after the first [from] lines when [from] > 0. */
+fun chatRequestUrl(origin: String, id: String, from: Int = 0): String =
+    origin + PATH_CHAT + "?$QUERY_REQUEST=$id" + if (from > 0) "&$QUERY_FROM=$from" else ""
+
+/** Query parameters of a request URI's raw query, e.g. `request=…&from=3`. Unknown or repeated keys: first wins. */
+fun parseQuery(rawQuery: String?): Map<String, String> =
+    rawQuery.orEmpty().split('&').mapNotNull { part ->
+        val i = part.indexOf('=')
+        if (i <= 0) null else part.substring(0, i) to part.substring(i + 1)
+    }.reversed().toMap()
+
 /** Largest chat request a paired device may send (§6). */
 const val MAX_CHAT_BODY_BYTES = 256 * 1024
 private const val MAX_TOKENS_LIMIT = 4096
@@ -135,6 +163,8 @@ data class GatewayStatus(
     val modelBytes: Long?,
     val busy: Boolean,
     val away: AwayEndpoints? = null,
+    /** The PC keeps replies for resuming (§6a). An older PC leaves it out, and the phone then never resumes. */
+    val resume: Boolean = false,
 ) {
     fun toJson(): String = buildJsonObject {
         put("v", version)
@@ -143,6 +173,7 @@ data class GatewayStatus(
         modelBytes?.let { put("modelBytes", it) }
         put("busy", busy)
         away?.let { put("away", it.toJson()) }
+        if (resume) put("resume", true)
     }.toString()
 
     companion object {
@@ -155,6 +186,7 @@ data class GatewayStatus(
                 modelBytes = (o["modelBytes"] as? JsonPrimitive)?.longOrNull,
                 busy = (o["busy"] as? JsonPrimitive)?.booleanOrNull ?: false,
                 away = (o["away"] as? JsonObject)?.let(AwayEndpoints::from),
+                resume = (o["resume"] as? JsonPrimitive)?.booleanOrNull ?: false,
             )
         }
     }
