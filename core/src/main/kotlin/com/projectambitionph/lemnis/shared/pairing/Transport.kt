@@ -99,7 +99,9 @@ fun gatewayOrigin(address: String, port: Int): String = if (address.contains(':'
  */
 class PairedTransport(private val ssl: () -> SSLContext) : CloudTransport {
     override fun open(url: String, apiKey: String, body: String): CloudResponse {
-        val connection = open(url, ssl(), connectTimeoutMs = 5_000, readTimeoutMs = 120_000)
+        // The PC sends a keepalive every 10 s while its model is quiet (§6a), so 45 s of silence is a
+        // dead connection, and the reply resumes instead of waiting minutes.
+        val connection = open(url, ssl(), connectTimeoutMs = 5_000, readTimeoutMs = 45_000)
         connection.requestMethod = "POST"
         connection.doOutput = true
         connection.setRequestProperty("Content-Type", "application/json")

@@ -95,6 +95,29 @@ class PairingTest {
     }
 
     @Test
+    fun theThinkSwitchPassesAndNothingElseOfTheTemplate() {
+        val messages = """"messages":[{"role":"user","content":"hi"}]"""
+        val off = sanitizeChatBody("""{$messages,"chat_template_kwargs":{"enable_thinking":false,"add_generation_prompt":false}}""")!!
+        assertTrue(off, off.contains(""""chat_template_kwargs":{"enable_thinking":false}"""))
+        assertFalse(off, off.contains("add_generation_prompt"))
+        assertTrue(sanitizeChatBody("""{$messages,"chat_template_kwargs":{"enable_thinking":true}}""")!!.contains(""""enable_thinking":true"""))
+        // A string, a missing switch, or no kwargs at all: the model's own default.
+        assertFalse(sanitizeChatBody("""{$messages,"chat_template_kwargs":{"enable_thinking":"false"}}""")!!.contains("chat_template_kwargs"))
+        assertFalse(sanitizeChatBody("""{$messages,"chat_template_kwargs":{"other":1}}""")!!.contains("chat_template_kwargs"))
+        assertFalse(sanitizeChatBody("""{$messages}""")!!.contains("chat_template_kwargs"))
+    }
+
+    @Test
+    fun statusCarriesContextAndThink() {
+        val status = GatewayStatus(1, "pc", "qwen3-8b", 5_000, busy = false, resume = true, contextTokens = 32768, canThink = true)
+        assertEquals(status, GatewayStatus.parse(status.toJson()))
+        // An older PC says neither; a nonsense size is ignored.
+        assertNull(GatewayStatus.parse("""{"v":1,"name":"pc","busy":false}""")!!.contextTokens)
+        assertFalse(GatewayStatus.parse("""{"v":1,"name":"pc","busy":false}""")!!.canThink)
+        assertNull(GatewayStatus.parse("""{"v":1,"name":"pc","busy":false,"contextTokens":5}""")!!.contextTokens)
+    }
+
+    @Test
     fun messagesParseAndNamesAreCleaned() {
         val status = GatewayStatus(1, "TEST-PC", "qwen3-8b", 5_000_000_000, busy = false)
         assertEquals(status, GatewayStatus.parse(status.toJson()))

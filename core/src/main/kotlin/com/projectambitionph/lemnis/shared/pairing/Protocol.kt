@@ -49,9 +49,32 @@ fun newRequestId(): String {
 /** Whether [id] is a well-formed request id. */
 fun isRequestId(id: String?): Boolean = id != null && HEX_32.matches(id)
 
-/** The chat URL for request [id], resuming after the first [from] lines when [from] > 0. */
-fun chatRequestUrl(origin: String, id: String, from: Int = 0): String =
-    origin + PATH_CHAT + "?$QUERY_REQUEST=$id" + if (from > 0) "&$QUERY_FROM=$from" else ""
+/**
+ * The phone chat a request belongs to, `&chat=<32 hex>`: the PC saves
+ * the message and its reply as one desktop chat per phone chat. A key, not the phone's own chat id.
+ */
+const val QUERY_CHAT = "chat"
+
+/** The chat URL for request [id], resuming after the first [from] lines when [from] > 0, for phone chat [chat]. */
+fun chatRequestUrl(origin: String, id: String, from: Int = 0, chat: String? = null): String =
+    origin + PATH_CHAT + "?$QUERY_REQUEST=$id" +
+        (if (from > 0) "&$QUERY_FROM=$from" else "") +
+        (if (chat != null && isRequestId(chat)) "&$QUERY_CHAT=$chat" else "")
+
+/**
+ * The key a phone sends for its chat [chatId]: 32 hex characters from this install's random [salt]
+ * and the id, so the same chat always gets the same key and two phones' chat 1 never share one.
+ */
+fun phoneChatKey(salt: String, chatId: Long): String =
+    java.security.MessageDigest.getInstance("SHA-256").digest("$salt:$chatId".toByteArray(Charsets.UTF_8))
+        .take(16).joinToString("") { "%02x".format(it) }
+
+/** The last user message of a (sanitized) chat request: what the phone asked, for the desktop's history. */
+fun lastUserMessage(body: String): String? {
+    val messages = runCatching { json.parseToJsonElement(body) as? JsonObject }.getOrNull()?.get("messages") as? JsonArray ?: return null
+    val last = messages.lastOrNull { (it as? JsonObject)?.str("role") == "user" } as? JsonObject ?: return null
+    return (last["content"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+}
 
 /** Query parameters of a request URI's raw query, e.g. `request=…&from=3`. Unknown or repeated keys: first wins. */
 fun parseQuery(rawQuery: String?): Map<String, String> =
@@ -165,6 +188,10 @@ data class GatewayStatus(
     val away: AwayEndpoints? = null,
     /** The PC keeps replies for resuming (§6a). An older PC leaves it out, and the phone then never resumes. */
     val resume: Boolean = false,
+    /** The loaded model's context in tokens, so the phone sends as much history as fits. Null from an older PC. */
+    val contextTokens: Int? = null,
+    /** Whether the loaded model's template lets a request switch thinking off and on. */
+    val canThink: Boolean = false,
 ) {
     fun toJson(): String = buildJsonObject {
         put("v", version)
@@ -174,6 +201,8 @@ data class GatewayStatus(
         put("busy", busy)
         away?.let { put("away", it.toJson()) }
         if (resume) put("resume", true)
+        contextTokens?.let { put("contextTokens", it) }
+        if (canThink) put("canThink", true)
     }.toString()
 
     companion object {
@@ -187,6 +216,9 @@ data class GatewayStatus(
                 busy = (o["busy"] as? JsonPrimitive)?.booleanOrNull ?: false,
                 away = (o["away"] as? JsonObject)?.let(AwayEndpoints::from),
                 resume = (o["resume"] as? JsonPrimitive)?.booleanOrNull ?: false,
+                // Bounded, so a broken status can't make the phone send far too much or nothing.
+                contextTokens = (o["contextTokens"] as? JsonPrimitive)?.intOrNull?.takeIf { it in 2048..1_048_576 },
+                canThink = (o["canThink"] as? JsonPrimitive)?.booleanOrNull ?: false,
             )
         }
     }
@@ -198,8 +230,9 @@ fun cleanDeviceName(name: String?): String =
 
 /**
  * The only chat request a paired device may make (§6, D2/D4), rebuilt from scratch: text
- * messages with known roles, optional temperature and max_tokens, always streamed. Anything else
- * (tools, images, other parameters) is dropped. Null when the request isn't usable at all.
+ * messages with known roles, optional temperature and max_tokens, the Think switch
+ * (`chat_template_kwargs.enable_thinking`, a boolean only), always streamed. Anything else (tools,
+ * images, other template variables or parameters) is dropped. Null when the request isn't usable.
  */
 fun sanitizeChatBody(raw: String): String? {
     if (raw.toByteArray(Charsets.UTF_8).size > MAX_CHAT_BODY_BYTES) return null
@@ -219,7 +252,14 @@ fun sanitizeChatBody(raw: String): String? {
         })
         (o["temperature"] as? JsonPrimitive)?.doubleOrNull?.takeIf { it in 0.0..2.0 }?.let { put("temperature", it) }
         (o["max_tokens"] as? JsonPrimitive)?.intOrNull?.let { put("max_tokens", it.coerceIn(1, MAX_TOKENS_LIMIT)) }
+        thinkingOf(o)?.let { on -> put("chat_template_kwargs", buildJsonObject { put("enable_thinking", on) }) }
     }.toString()
+}
+
+/** The request's Think switch: `chat_template_kwargs.enable_thinking` as a JSON boolean, else null. */
+private fun thinkingOf(request: JsonObject): Boolean? {
+    val value = (request["chat_template_kwargs"] as? JsonObject)?.get("enable_thinking") as? JsonPrimitive ?: return null
+    return if (value.isString) null else value.booleanOrNull
 }
 
 /**
