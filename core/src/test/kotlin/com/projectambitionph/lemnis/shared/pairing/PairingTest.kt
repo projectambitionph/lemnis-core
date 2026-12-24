@@ -118,6 +118,29 @@ class PairingTest {
     }
 
     @Test
+    fun statusCarriesRamAndModelsForTheServerPage() {
+        val status = GatewayStatus(
+            1, "pc", "Qwen3-32B", 5_000, busy = false,
+            ram = PcRam(27L shl 30, 32L shl 30),
+            models = listOf(PcModel("Qwen3-32B", 19L shl 30), PcModel("Gemma 4 31B", 19L shl 30)),
+        )
+        assertEquals(status, GatewayStatus.parse(status.toJson()))
+        // An older PC says neither.
+        val old = GatewayStatus.parse("""{"v":1,"name":"pc","busy":false}""")!!
+        assertNull(old.ram)
+        assertEquals(emptyList<PcModel>(), old.models)
+        // Nonsense is dropped: RAM with no total, a model with no name or a negative size; control characters go.
+        val odd = GatewayStatus.parse(
+            """{"v":1,"name":"pc","busy":false,"ram":{"used":5},"models":[{"name":"","bytes":1},{"name":"a","bytes":-1},{"name":"b\nc","bytes":2},"x"]}""",
+        )!!
+        assertNull(odd.ram)
+        assertEquals(listOf(PcModel("bc", 2)), odd.models)
+        // At most MAX_STATUS_MODELS, either way.
+        val many = GatewayStatus(1, "pc", null, null, busy = false, models = List(100) { PcModel("m$it", 1) })
+        assertEquals(MAX_STATUS_MODELS, GatewayStatus.parse(many.toJson())!!.models.size)
+    }
+
+    @Test
     fun messagesParseAndNamesAreCleaned() {
         val status = GatewayStatus(1, "TEST-PC", "qwen3-8b", 5_000_000_000, busy = false)
         assertEquals(status, GatewayStatus.parse(status.toJson()))

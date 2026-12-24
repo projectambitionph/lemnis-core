@@ -177,7 +177,8 @@ data class PairResponse(val approved: Boolean, val name: String) {
 
 /**
  * What a paired device may learn about the desktop (§6): no more than this. [away] is where to
- * reach it away from home, sent only to a phone whose away switch is on.
+ * reach it away from home, sent only to a phone whose away switch is on. [ram] and [models]
+ * are for the phone's Server page: totals and file names with sizes, never paths.
  */
 data class GatewayStatus(
     val version: Int,
@@ -192,6 +193,10 @@ data class GatewayStatus(
     val contextTokens: Int? = null,
     /** Whether the loaded model's template lets a request switch thinking off and on. */
     val canThink: Boolean = false,
+    /** The PC's RAM in use and in all, for the phone's Server page. Null from an older PC. */
+    val ram: PcRam? = null,
+    /** The model files on the PC (name and size only), for the phone's Server page. Empty from an older PC. */
+    val models: List<PcModel> = emptyList(),
 ) {
     fun toJson(): String = buildJsonObject {
         put("v", version)
@@ -203,6 +208,10 @@ data class GatewayStatus(
         if (resume) put("resume", true)
         contextTokens?.let { put("contextTokens", it) }
         if (canThink) put("canThink", true)
+        ram?.let { put("ram", buildJsonObject { put("used", it.usedBytes); put("total", it.totalBytes) }) }
+        if (models.isNotEmpty()) put("models", buildJsonArray {
+            models.take(MAX_STATUS_MODELS).forEach { m -> add(buildJsonObject { put("name", m.name); put("bytes", m.bytes) }) }
+        })
     }.toString()
 
     companion object {
@@ -219,10 +228,30 @@ data class GatewayStatus(
                 // Bounded, so a broken status can't make the phone send far too much or nothing.
                 contextTokens = (o["contextTokens"] as? JsonPrimitive)?.intOrNull?.takeIf { it in 2048..1_048_576 },
                 canThink = (o["canThink"] as? JsonPrimitive)?.booleanOrNull ?: false,
+                ram = (o["ram"] as? JsonObject)?.let { r ->
+                    val used = (r["used"] as? JsonPrimitive)?.longOrNull?.takeIf { it >= 0 }
+                    val total = (r["total"] as? JsonPrimitive)?.longOrNull?.takeIf { it > 0 }
+                    if (used != null && total != null) PcRam(used.coerceAtMost(total), total) else null
+                },
+                models = (o["models"] as? JsonArray).orEmpty().take(MAX_STATUS_MODELS).mapNotNull { e ->
+                    val m = e as? JsonObject ?: return@mapNotNull null
+                    val name = m.str("name")?.filter { !it.isISOControl() }?.trim()?.take(120)?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+                    val bytes = (m["bytes"] as? JsonPrimitive)?.longOrNull?.takeIf { it >= 0 } ?: return@mapNotNull null
+                    PcModel(name, bytes)
+                },
             )
         }
     }
 }
+
+/** The PC's RAM in use and in all, as the phone's Server page shows it. */
+data class PcRam(val usedBytes: Long, val totalBytes: Long)
+
+/** A model file on the PC: its name and size, nothing else. */
+data class PcModel(val name: String, val bytes: Long)
+
+/** The most model files a status lists. */
+const val MAX_STATUS_MODELS = 64
 
 /** A device name for display: one line, printable, bounded. */
 fun cleanDeviceName(name: String?): String =

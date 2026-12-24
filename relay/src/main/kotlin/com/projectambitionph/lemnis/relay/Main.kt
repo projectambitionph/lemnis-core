@@ -29,7 +29,7 @@ usage: relay --host <public name or IP> [--port 47830] [--data ./relay-data] [--
   --data      folder for the relay's key (made on first run; keep it to keep the same link)
   --quota-gb  bytes each PC may relay per calendar month, in GB (default: no cap)
 
-On start it prints the relay link to paste into Lemnis on the PC: devices -> use a relay.
+On start it prints the relay link to paste into Lemnis on the PC: Server -> Internet Server -> Set up.
 It logs only counts, never addresses, ids or content."""
 
 /** The relay's own TLS key: made here on first run, so its link (which pins it) stays the same. */
@@ -78,7 +78,7 @@ fun main(args: Array<String>) {
         kotlin.system.exitProcess(1)
     }
     println("lemnis relay listening on port $port")
-    println("relay link (paste into lemnis on your pc: devices -> use a relay):")
+    println("relay link (paste into Lemnis on your PC: Server -> Internet Server -> Set up):")
     println(link.toUri())
     Runtime.getRuntime().addShutdownHook(Thread { server.stop() })
     while (true) {
