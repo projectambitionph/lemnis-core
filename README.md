@@ -17,6 +17,11 @@ traffic when you're away from home. **The apps are not included**, so you can't 
 | [docs/pairing-protocol.md](docs/pairing-protocol.md) | The pairing protocol |
 | [docs/relay-self-host.md](docs/relay-self-host.md) | How to host the relay |
 
+## Empty folders
+
+The other folders match the layout of the private Lemnis repo, to show how the whole project is organised.
+They are empty on purpose: each holds only a `.gitkeep` file, because Git does not store empty folders.
+
 ## How pairing keeps traffic private
 
 - Each device is identified by its own key. No certificate authority or account is involved.
