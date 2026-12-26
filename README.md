@@ -5,6 +5,45 @@ Lemnis is a private AI system for your phone and PC.
 This repo is part of it: the code that pairs the two devices, chooses which model answers, and relays
 traffic when you're away from home. **The apps are not included**, so you can't build Lemnis from here.
 
+## The app
+
+<p>
+  <img src="docs/images/chat.png" width="24%" alt="Chat answering why the sky is blue, using a model on the phone">
+  <img src="docs/images/models.png" width="24%" alt="Models page with memory use and downloaded models">
+  <img src="docs/images/library.png" width="24%" alt="Library page with offline Wikipedia and other references">
+  <img src="docs/images/server.png" width="24%" alt="Server page showing a paired home PC online">
+</p>
+
+Chat, models, offline library and a paired PC. These are from a demo that copies the phone app, with sample data.
+
+## How the parts fit
+
+```mermaid
+flowchart LR
+    subgraph private1 [Private]
+        PhoneApp[Phone app]
+    end
+    subgraph public [In this repo]
+        Routing[Routing: which model answers]
+        Pairing[Pairing: keys and encryption]
+        Relay[Relay: passes encrypted data]
+    end
+    subgraph private2 [Private]
+        PcApp[PC app]
+    end
+    PhoneApp --> Routing
+    Routing --> Pairing
+    Pairing -->|home Wi-Fi| PcApp
+    Pairing -->|away from home| Relay
+    Relay --> PcApp
+```
+
+## Case studies
+
+- [Reaching your PC from anywhere, without trusting the middle](docs/case-studies.md#1-reaching-your-pc-from-anywhere-without-trusting-the-middle)
+- [From 39 seconds to 1.5 for the first word](docs/case-studies.md#2-from-39-seconds-to-15-for-the-first-word)
+- [Changing models without changing the app](docs/case-studies.md#3-changing-models-without-changing-the-app)
+
 ## What's here
 
 | Path | What it is |
@@ -70,5 +109,5 @@ See [SECURITY.md](SECURITY.md).
 ## Licences
 
 - Code: [AGPL-3.0](LICENSE).
-- The pairing protocol specification: [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0), so other software can implement it.
+- The pairing and relay protocol specifications: [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0), so other software can implement them.
 - The Lemnis name and logo are not covered. See [TRADEMARKS.md](TRADEMARKS.md).
