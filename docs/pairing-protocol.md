@@ -124,6 +124,8 @@ serves exactly:
 | `GET /lemnis/v1/status` | Protocol version, PC name, loaded model name and size, busy/idle; for the phone's Server page, RAM used and total and the model files' names and sizes (no paths, at most 64) | Nothing else about the PC |
 | `POST /lemnis/v1/chat` | OpenAI-style chat completion, always streamed (SSE), forwarded to llama-server | Body ≤ 256 KB; `messages` (+ `temperature`, `max_tokens`) only; `tools` stripped (D4); one reply at a time, so a second request gets `429 busy` |
 
+Both are for phones. A paired PC gets `403` from them (since 2026-12-26).
+
 Everything else is `404`. No files, commands, model management, memory, knowledge or logs. The
 gateway never writes prompt or reply text to disk or logs (it logs only request time, device
 fingerprint prefix, status and token counts).
