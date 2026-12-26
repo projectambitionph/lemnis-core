@@ -1,7 +1,5 @@
 package com.projectambitionph.lemnis.shared.pairing
 
-import com.projectambitionph.lemnis.cloud.CloudResponse
-import com.projectambitionph.lemnis.cloud.CloudTransport
 import java.io.IOException
 import java.net.InetAddress
 import java.net.Socket
@@ -93,12 +91,12 @@ private fun open(url: String, ssl: SSLContext, connectTimeoutMs: Int, readTimeou
 /** `https://host:port` for a paired device's address (IPv6 literals in brackets). */
 fun gatewayOrigin(address: String, port: Int): String = if (address.contains(':')) "https://[$address]:$port" else "https://$address:$port"
 
-/**
- * The phone's connection to its paired PC, as the [CloudTransport] the OpenAI-style client
- * already uses. No API key is sent: the TLS client certificate is the credential.
- */
-class PairedTransport(private val ssl: () -> SSLContext) : CloudTransport {
-    override fun open(url: String, apiKey: String, body: String): CloudResponse {
+/** A streamed reply: the HTTP [status], its [lines] as they arrive, or [errorBody]. [close] drops the connection. */
+class PairedResponse(val status: Int, val lines: Sequence<String>, val errorBody: String, val close: () -> Unit)
+
+/** The phone's connection to its paired PC. No API key is sent: the TLS client certificate is the credential. */
+class PairedTransport(private val ssl: () -> SSLContext) {
+    fun open(url: String, body: String): PairedResponse {
         // The PC sends a keepalive every 10 s while its model is quiet (§6a), so 45 s of silence is a
         // dead connection, and the reply resumes instead of waiting minutes.
         val connection = open(url, ssl(), connectTimeoutMs = 5_000, readTimeoutMs = 45_000)
@@ -112,10 +110,10 @@ class PairedTransport(private val ssl: () -> SSLContext) : CloudTransport {
             val close = { runCatching { connection.disconnect() }; Unit }
             return if (status in 200..299) {
                 val reader = connection.inputStream.bufferedReader(Charsets.UTF_8)
-                CloudResponse(status, generateSequence { reader.readLine() }, "", close)
+                PairedResponse(status, generateSequence { reader.readLine() }, "", close)
             } else {
                 val error = connection.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
-                CloudResponse(status, emptySequence(), error, close)
+                PairedResponse(status, emptySequence(), error, close)
             }
         } catch (e: Exception) {
             connection.disconnect()

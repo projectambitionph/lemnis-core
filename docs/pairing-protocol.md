@@ -2,10 +2,14 @@
 
 **Status: built.** Written 2026-10-02 as a draft. §6a (resumable replies) added 2026-11-15.
 
-Scope: a phone and a PC on the same network.
+Scope: a phone and a PC on the same network. Away from home the same pinned TLS runs through a relay
+([relay-self-host.md](relay-self-host.md)), which can reach only the two endpoints in §6.
+
+This repo holds the keys, TLS, messages and allow-lists. The gateway, screens, discovery and key storage
+described here are part of the apps, which aren't included.
 
 License: this protocol specification is Apache-2.0, so other software may implement it (the code
-stays AGPL-3.0). See the README.
+stays AGPL-3.0). See the [README](../README.md).
 
 ---
 
@@ -36,8 +40,8 @@ Phone                                                 PC
 Router (JevInterface)                                 Pairing host  (QR, approval, device list)
  ├─ on-device model                                   Gateway: HTTPS, mutual TLS, port P
  └─ the paired PC's model ─── TLS, both pinned ────►   ├─ GET  /lemnis/v1/status
-      (PairedTransport)                                └─ POST /lemnis/v1/chat ──► bundled llama-server
-                                                                                 (loopback, own key)
+      (PairedTransport)                                └─ POST /lemnis/v1/chat/completions
+                                                            ──► bundled llama-server (loopback, own key)
 mDNS browse  ◄──────────── _lemnis._tcp ────────────  mDNS advertise (only while hosting is on)
 ```
 
@@ -122,7 +126,7 @@ serves exactly:
 | Endpoint | Does | Limits |
 |---|---|---|
 | `GET /lemnis/v1/status` | Protocol version, PC name, loaded model name and size, busy/idle; for the phone's Server page, RAM used and total and the model files' names and sizes (no paths, at most 64) | Nothing else about the PC |
-| `POST /lemnis/v1/chat` | OpenAI-style chat completion, always streamed (SSE), forwarded to llama-server | Body ≤ 256 KB; `messages` (+ `temperature`, `max_tokens`) only; `tools` stripped (D4); one reply at a time, so a second request gets `429 busy` |
+| `POST /lemnis/v1/chat/completions` | OpenAI-style chat completion, always streamed (SSE), forwarded to llama-server | Body ≤ 256 KB; `messages` (+ `temperature`, `max_tokens`, the `enable_thinking` switch) only; `tools` stripped (D4); one reply at a time, so a second request gets `429 busy` |
 
 Both are for phones. A paired PC gets `403` from them (since 2026-12-26).
 
@@ -207,7 +211,7 @@ listens and nothing is advertised.
 | Someone on the LAN intercepts or alters traffic | Pinned keys on both ends make man-in-the-middle impossible without a private key. Everything is encrypted. |
 | Replay of captured traffic | TLS session keys are fresh per connection, and the pairing code is single-use. |
 | Downgrade to weak TLS | TLS 1.2 is the minimum, with AEAD ciphers only; anything else is refused. |
-| Stolen phone | It can use the PC's model **only on that LAN** and sees nothing else (§6). The user unpairs it from the PC. The phone's key can't be copied out of the Keystore. |
+| Stolen phone | It can use the PC's model and sees nothing else (§6). The user unpairs it from the PC. The phone's key can't be copied out of the Keystore. |
 | Stolen or copied PC key | Covered by D5: it is protected by the Windows login. |
 | Malicious paired device sends crafted prompts | It gets model output only; the PC runs no tools or commands for it. Oversized bodies are refused, and one reply at a time stops it from hogging the PC. |
 | Prompt injection through PC replies | Replies are model text, treated like any model output. The phone runs no tools on the remote model's behalf (D4). |
@@ -220,4 +224,4 @@ What leaves the phone:
 
 | What | Where it goes | Default |
 |---|---|---|
-| Chats with your PC's model | your own paired computer, encrypted, same network only | off until you pair |
+| Chats with your PC's model | your own paired computer, encrypted | off until you pair |

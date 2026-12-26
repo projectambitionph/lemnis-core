@@ -1,7 +1,7 @@
 # Lemnis trademarks
 
 The Lemnis code is free software under the [AGPL-3.0](LICENSE). The **name "Lemnis" and the
-Lemnis logo** (the files in `branding/` and the app icon) are not covered by that license. They
+Lemnis logo** (including the app icon) are not covered by that license. They
 identify the official app, so people know which builds come from this project.
 
 ## You may
@@ -17,4 +17,4 @@ identify the official app, so people know which builds come from this project.
 - Use the name or logo in a way that suggests the project endorses you or your product.
 - Use "Lemnis" in your own product, company or domain name.
 
-To ask for permission, open an issue or email the maintainer.
+To ask for permission, email lemnisprivateintelligence@gmail.com.

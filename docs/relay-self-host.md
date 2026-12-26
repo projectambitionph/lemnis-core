@@ -23,6 +23,8 @@ On the PC with this repo:
 .\gradlew.bat :relay:installDist
 ```
 
+On Linux or macOS: `./gradlew :relay:installDist`.
+
 This makes `relay/build/install/relay/`, containing `bin/relay` and `bin/relay.bat` plus `lib/`.
 Copy that whole folder to the machine that will run it. That machine needs Java 17 or newer
 (`java -version`).
@@ -99,6 +101,8 @@ Then `sudo systemctl enable --now lemnis-relay` and `journalctl -u lemnis-relay`
 and set "Run whether user is logged on or not".
 
 ## 6. Connect Lemnis
+
+This part needs the Lemnis apps, which aren't in this repo.
 
 1. On the PC, open **Server**, set Connection to **Internet Server** and paste the link into
    **Set up**.
